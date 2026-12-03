@@ -1,0 +1,48 @@
+name: Assignment 0 Autograder
+
+on:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  grade:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (full history for commit audit)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Compute Integrity Hash of test & workflow files
+        run: |
+          HASH=$(cat tests/grade.py .github/workflows/autograde.yml | sha256sum | awk '{print $1}')
+          echo "INTEGRITY_HASH=$HASH" >> $GITHUB_ENV
+
+      - name: Run Autograder
+        id: grader
+        continue-on-error: true
+        run: python tests/grade.py
+
+      - name: Publish Scorecard to Job Summary
+        if: always()
+        run: cat summary.md >> $GITHUB_STEP_SUMMARY
+
+      - name: Push Score to Google Sheets
+        if: always()
+        run: |
+          WEBHOOK_URL="https://script.google.com/macros/s/AKfycbwexQBM3r-zliE9io6LC1Up3Q4gZ_8AdkpXR0uNsW1Dlf2xPIkmqhhnZGb-DPFPaArmGg/exec"
+          if [ "$WEBHOOK_URL" != "YOUR_GOOGLE_APPS_SCRIPT_WEB_APP_URL" ]; then
+            curl -s -L -X POST \
+              -H "Content-Type: application/json" \
+              -d @payload.json \
+              "$WEBHOOK_URL"
+          fi
+
+      - name: Fail job if score < 10
+        if: steps.grader.outcome == 'failure'
+        run: exit 1
